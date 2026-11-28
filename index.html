@@ -2792,52 +2792,77 @@
 
 
 
-        // Mezcla aleatoria (Fisher-Yates) persistente durante la sesión actual
+        // Mezcla aleatoria (Fisher-Yates) de perfiles y fotos persistente durante la sesión
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
         function getSessionRandomizedAds(ads) {
             if (!Array.isArray(ads) || ads.length === 0) return [];
-            const storageKey = 'chicas_es_session_order_v1';
+            const storageKey = 'chicas_es_session_order_v2';
 
             try {
-                const savedOrder = window.sessionStorage ? sessionStorage.getItem(storageKey) : null;
+                const savedState = window.sessionStorage ? sessionStorage.getItem(storageKey) : null;
 
-                // Si el usuario ya entró en esta sesión, respetamos su orden actual
-                if (savedOrder) {
-                    const orderIds = JSON.parse(savedOrder);
-                    const adMap = new Map(ads.map(ad => [ad.id, ad]));
+                // Si el usuario ya entró en esta sesión, restauramos el orden de perfiles y de sus fotos
+                if (savedState) {
+                    const parsedState = JSON.parse(savedState);
+                    const adMap = new Map(ads.map(ad => [ad.id, { ...ad }]));
                     const orderedAds = [];
 
-                    orderIds.forEach(id => {
-                        if (adMap.has(id)) {
-                            orderedAds.push(adMap.get(id));
-                            adMap.delete(id);
+                    parsedState.forEach(item => {
+                        if (adMap.has(item.id)) {
+                            const adObj = adMap.get(item.id);
+                            if (Array.isArray(item.photos) && item.photos.length > 0) {
+                                adObj.photos = item.photos;
+                            }
+                            orderedAds.push(adObj);
+                            adMap.delete(item.id);
                         }
                     });
 
-                    // Si agregaste anuncios nuevos después de iniciada la sesión, los añade al final
-                    adMap.forEach(ad => orderedAds.push(ad));
+                    // Si agregaste anuncios nuevos después de iniciada la sesión, baraja sus fotos y los añade
+                    adMap.forEach(ad => {
+                        const rawPhotos = ad.photos || ad.images || [];
+                        ad.photos = rawPhotos.length > 1 ? shuffleArray(rawPhotos) : [...rawPhotos];
+                        orderedAds.push(ad);
+                    });
+
                     if (orderedAds.length > 0) return orderedAds;
                 }
             } catch (e) {
                 console.warn('Leyendo orden de sesión:', e);
             }
 
-            // Primera visita en esta sesión: barajar aleatoriamente (Fisher-Yates)
-            const shuffled = [...ads];
-            for (let i = shuffled.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-            }
+            // Primera visita en esta sesión: barajar perfiles y las N fotos de cada chica
+            const shuffledAds = shuffleArray(ads).map(ad => {
+                const rawPhotos = ad.photos || ad.images || [];
+                const shuffledPhotos = rawPhotos.length > 1 ? shuffleArray(rawPhotos) : [...rawPhotos];
+                return {
+                    ...ad,
+                    photos: shuffledPhotos
+                };
+            });
 
-            // Guardar el orden de IDs en sessionStorage
+            // Guardar orden de perfiles y fotos en sessionStorage
             try {
                 if (window.sessionStorage) {
-                    sessionStorage.setItem(storageKey, JSON.stringify(shuffled.map(a => a.id)));
+                    const stateToSave = shuffledAds.map(a => ({
+                        id: a.id,
+                        photos: a.photos
+                    }));
+                    sessionStorage.setItem(storageKey, JSON.stringify(stateToSave));
                 }
             } catch (e) {
                 console.warn('No se pudo guardar en sessionStorage:', e);
             }
 
-            return shuffled;
+            return shuffledAds;
         }
 
         // Global State
